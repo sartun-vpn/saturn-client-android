@@ -181,8 +181,14 @@ public final class SaturnVpnService extends VpnService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Saturn VPN", NotificationManager.IMPORTANCE_LOW));
         }
-        PendingIntent pi = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (openIntent == null) {
+            openIntent = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage(getPackageName());
+        }
+        PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
