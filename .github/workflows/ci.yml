@@ -18,6 +18,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SATURN_REF: v1.0.0
 
 jobs:
   build-test-publish:
@@ -30,6 +31,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Checkout Saturn native FFI source
+        uses: actions/checkout@v4
+        with:
+          repository: sartun-vpn/saturn
+          ref: ${{ env.SATURN_REF }}
+          path: .saturn-src
+          token: ${{ secrets.SATURN_REPO_TOKEN || github.token }}
 
       - name: Check shared UI contract
         shell: bash
@@ -57,6 +66,24 @@ jobs:
       - name: Install .NET Android workload
         shell: bash
         run: dotnet workload install android
+
+      - name: Setup Rust (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        shell: bash
+        run: cargo install cargo-ndk --locked
+
+      - name: Build SATURN native libraries (arm64-v8a, x86_64)
+        shell: bash
+        env:
+          SATURN_SRC: ${{ github.workspace }}/.saturn-src
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-native.sh
+          bash scripts/build-native.sh
 
       - name: Configure Android release signing
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -114,6 +141,12 @@ jobs:
           cp "$apk_arm64" artifacts/saturn-client-android-arm64.apk
           cp "$apk_x64" artifacts/saturn-client-android-x64.apk
           cp "$aab_arm64" artifacts/saturn-client-android-arm64.aab
+
+          # The native SATURN engine must be packaged inside every release artifact.
+          unzip -l artifacts/saturn-client-android-arm64.apk | grep -F "lib/arm64-v8a/libsaturn_android.so" >/dev/null
+          unzip -l artifacts/saturn-client-android-x64.apk | grep -F "lib/x86_64/libsaturn_android.so" >/dev/null
+          unzip -l artifacts/saturn-client-android-arm64.aab | grep -F "base/lib/arm64-v8a/libsaturn_android.so" >/dev/null
+          echo "Verified libsaturn_android.so inside arm64 APK, x64 APK and arm64 AAB"
 
           if [ ${#sign_args[@]} -gt 0 ]; then
             apksigner="$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"

@@ -60,7 +60,7 @@ public sealed class MainActivity : Activity
         InitViewModel();
         BuildUi();
         RequestNotificationsIfNeeded();
-        HandleDeepLink(Intent);
+        if (savedInstanceState == null) HandleDeepLink(Intent);
         RefreshHomeUi();
     }
 
@@ -623,14 +623,38 @@ public sealed class MainActivity : Activity
         var data = intent?.DataString;
         if (string.IsNullOrWhiteSpace(data) ||
             !data.StartsWith("saturn://", StringComparison.OrdinalIgnoreCase)) return;
+        _ = HandleInviteAsync(data);
+    }
+
+    private async Task HandleInviteAsync(string data)
+    {
         try
         {
-            var result = ProfileImporter.Import(data);
-            _ = _main.Servers.ApplyImportAsync(result);
+            var result = await _main.Connection.Invites.HandleAsync(data.Trim());
+            RunOnUiThread(() =>
+            {
+                _main.Servers.Reload();
+                _main.Dashboard.NotifyProfileChanged();
+                if (result.ProfileSaved)
+                {
+                    _main.Navigate("dashboard");
+                    SelectTab("home");
+                }
+                string? message = null;
+                if (!result.ProfileSaved)
+                    message = "Import failed: " + Humanize.FriendlyError(result.Error ?? result.Message);
+                else if (result.Revoked)
+                    message = "Link revoked. The profile was kept, but connecting is blocked. " + result.Error;
+                else if (result.Error != null)
+                    message = "Profile saved, but the link could not be loaded yet. " + result.Error;
+                if (!string.IsNullOrWhiteSpace(message))
+                    Toast.MakeText(this, message, ToastLength.Long)?.Show();
+            });
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, Humanize.FriendlyError(ex.Message), ToastLength.Long)?.Show();
+            RunOnUiThread(() =>
+                Toast.MakeText(this, Humanize.FriendlyError(ex.Message), ToastLength.Long)?.Show());
         }
     }
 
