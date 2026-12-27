@@ -126,13 +126,18 @@ timeout 20s $ADB shell am force-stop org.saturn.ui.android >/dev/null 2>&1 || tr
 echo "launching deep link"
 timeout 60s $ADB shell "am start -a android.intent.action.VIEW -d '$LINK' org.saturn.ui.android" || echo "am start returned $?"
 echo "deep link launch finished"
-sleep 3
+for _ in $(seq 1 60); do
+    if timeout 10s $ADB shell dumpsys window windows 2>/dev/null | grep -q 'mCurrentFocus=.*org\.saturn\.ui\.android'; then
+        break
+    fi
+    sleep 0.5
+done
+sleep 2
 
 SIZE="$(adb_cmd shell wm size | tr -d '\r' | awk '/Physical size:/ {print $3}')"
 WIDTH="${SIZE%x*}"
 HEIGHT="${SIZE#*x}"
 echo "Emulator screen: ${WIDTH}x${HEIGHT}"
-adb_cmd shell input tap "$((WIDTH / 2))" "$((HEIGHT / 2))"
 
 click_dialog() {
     local xml="$WORK/window.xml" coords
@@ -163,14 +168,17 @@ PY
 }
 
 connected=0
-for attempt in $(seq 1 80); do
+for attempt in $(seq 1 120); do
     if adb_cmd shell ip link show tun0 2>/dev/null | grep -q 'tun0'; then
         connected=1
         break
     fi
-    if [ $((attempt % 4)) -eq 1 ]; then
-        click_dialog || true
+    if [ $((attempt % 4)) -eq 1 ] && click_dialog; then
+        sleep 0.5
+        continue
     fi
+    # The orb is centered on the Home tab; retry because profile import is asynchronous.
+    adb_cmd shell input tap "$((WIDTH / 2))" "$((HEIGHT / 2))" >/dev/null 2>&1 || true
     sleep 0.5
 done
 
@@ -178,6 +186,9 @@ if [ "$connected" -ne 1 ]; then
     echo "error: Android VPN tunnel did not come up" >&2
     timeout 15s $ADB shell 'ip link show tun0; ip addr show tun0; ip link' 2>&1 | head -n 40 || true
     timeout 15s $ADB shell dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
+    echo "--- app log ---" >&2
+    timeout 15s $ADB shell 'cat /data/user/0/org.saturn.ui.android/files/logs/app.log 2>/dev/null | tail -n 80' >&2 || true
+    echo "--- logcat ---" >&2
     timeout 20s $ADB logcat -d -v time 2>/dev/null | grep -Ei 'spvpn|saturn|vpn|AndroidRuntime|saturn\.ui' | tail -n 120 || true
     echo "--- endpoint log ---" >&2
     cat endpoint.log >&2 || true

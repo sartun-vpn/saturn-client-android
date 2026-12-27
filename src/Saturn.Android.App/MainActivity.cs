@@ -933,8 +933,8 @@ public sealed class MainActivity : Activity
     private sealed class AndroidServiceBridge : IAndroidVpnBridge, IDisposable
     {
         private const string ServiceClass = "org.saturn.ui.android.SaturnVpnService";
-        private const string ActionStart = "org.saturn.ui.android.action.START";
-        private const string ActionStop = "org.saturn.ui.android.action.STOP";
+        private const string ActionStart = "org.saturn.ui.android.START";
+        private const string ActionStop = "org.saturn.ui.android.STOP";
         private const string StateAction = "org.saturn.ui.android.VPN_STATE";
         private const string ExtraConfigJson = "config_json";
         private const string ExtraState = "state";
