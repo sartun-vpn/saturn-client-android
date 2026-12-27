@@ -5,10 +5,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK="${SATURN_E2E_APK:?SATURN_E2E_APK is required}"
 ENDPOINT="${SATURN_E2E_ENDPOINT:?SATURN_E2E_ENDPOINT is required}"
 CLIENT="${SATURN_E2E_CLIENT:?SATURN_E2E_CLIENT is required}"
-for path in "$APK" "$ENDPOINT" "$CLIENT"; do
+ENGINE_CLIENT="${SATURN_E2E_SATURN_CLIENT:?SATURN_E2E_SATURN_CLIENT is required}"
+for path in "$APK" "$ENDPOINT" "$CLIENT" "$ENGINE_CLIENT"; do
     test -f "$path" || { echo "missing file: $path" >&2; exit 1; }
 done
-chmod +x "$ENDPOINT" "$CLIENT"
+chmod +x "$ENDPOINT" "$CLIENT" "$ENGINE_CLIENT"
 
 ADB="${ANDROID_SERIAL:+adb -s $ANDROID_SERIAL}"
 if [ -z "${ADB:-}" ]; then ADB="adb"; fi
@@ -26,39 +27,24 @@ trap cleanup EXIT
 
 echo "== Starting endpoint and target =="
 cd "$WORK"
-cat > creds.toml <<'EOF'
-[[client]]
-username = "e2e-user"
-password = "e2e-pass-12345"
-EOF
-cat > vpn.toml <<'EOF'
-listen_address = "0.0.0.0:17443"
-credentials_file = "creds.toml"
-allow_private_network_connections = true
-[listen_protocols.http1]
-[listen_protocols.http2]
-EOF
-cat > cert.cnf <<'EOF'
-[req]
-distinguished_name = dn
-x509_extensions = v3
-prompt = no
-
-[dn]
-CN = vpn.test
-
-[v3]
-subjectAltName = DNS:vpn.test
-basicConstraints = CA:TRUE
-keyUsage = digitalSignature,keyEncipherment,keyCertSign
-EOF
-openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
-    -config cert.cnf -out cert.pem -keyout key.pem >/dev/null 2>&1
-cat > hosts.toml <<'EOF'
-[[main_hosts]]
-hostname = "vpn.test"
-cert_chain_path = "cert.pem"
-private_key_path = "key.pem"
+DEV_OUT="$("$ENGINE_CLIENT" --generate-device)"
+DEV_KEY="$(printf '%s\n' "$DEV_OUT" | awk '/device-key:/{print $2}')"
+DEV_PUB="$(printf '%s\n' "$DEV_OUT" | awk '/device-pub:/{print $2}')"
+test -n "$DEV_KEY" -a -n "$DEV_PUB"
+"$ENDPOINT" keygen --out "$WORK/server.key" >/dev/null
+cat > server.toml <<EOF
+listen_udp = "0.0.0.0:17443"
+listen_tcp = "0.0.0.0:17443"
+stealth = true
+[tls]
+server_key_file = "$WORK/server.key"
+sni = "vpn.test"
+[egress]
+allow_private = true
+[[devices]]
+name = "e2e-user"
+public_key = "$DEV_PUB"
+enabled = true
 EOF
 cat > target.py <<'EOF'
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -75,26 +61,20 @@ HTTPServer(("203.0.113.10", 18080), Handler).serve_forever()
 EOF
 python3 target.py > target.log 2>&1 &
 TARGET_PID=$!
-"$ENDPOINT" vpn.toml hosts.toml > endpoint.log 2>&1 &
+"$ENDPOINT" --config "$WORK/server.toml" > endpoint.log 2>&1 &
 ENDPOINT_PID=$!
 
-python3 - <<'EOF'
-import socket, sys, time
-for _ in range(100):
-    try:
-        sock = socket.create_connection(("127.0.0.1", 17443), 0.2)
-        sock.close()
+for _ in $(seq 1 100); do
+    if grep -q 'tls cert sha256:' endpoint.log 2>/dev/null \
+        && python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 17443), 0.2); s.close()' 2>/dev/null; then
         break
-    except OSError:
-        time.sleep(0.05)
-else:
-    sys.exit("endpoint did not start")
-EOF
-sleep 0.5
-EXPORT_OUT="$("$ENDPOINT" vpn.toml hosts.toml -c e2e-user -a 10.0.2.2:17443 --format deeplink --logfile /dev/null)"
-LINK="$(printf '%s\n' "$EXPORT_OUT" | head -n 1)"
-test "${LINK:0:5}" = "saturn://"
-echo "Endpoint ready; exported connection link (${#LINK} chars)"
+    fi
+    sleep 0.1
+done
+PIN="$(awk '/tls cert sha256:/{print $4}' endpoint.log | head -n1)"
+test -n "$PIN" || { echo "endpoint did not start" >&2; cat endpoint.log >&2; exit 1; }
+LINK="saturn://v1?addr=10.0.2.2:17443&sni=vpn.test&pin=${PIN}&key=${DEV_KEY}&transport=auto&stealth=1#AndroidE2E"
+echo "Endpoint ready; generated connection link (${#LINK} chars)"
 
 echo "== Preparing emulator =="
 adb_cmd start-server >/dev/null 2>&1 || true

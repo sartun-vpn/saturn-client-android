@@ -121,11 +121,13 @@ jobs:
           echo "Verified SHA-256 for $ASSET"
           tar -xzf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP/endpoint-dist"
           ENDPOINT_BIN="$(find "$RUNNER_TEMP/endpoint-dist" -type f -name saturn-server -print -quit)"
-          if [ -z "$ENDPOINT_BIN" ]; then
-            echo "error: saturn-server not found in $ASSET" >&2
+          SATURN_CLIENT_BIN="$(find "$RUNNER_TEMP/endpoint-dist" -type f -name saturn-client -print -quit)"
+          if [ -z "$ENDPOINT_BIN" ] || [ -z "$SATURN_CLIENT_BIN" ]; then
+            echo "error: saturn-server or saturn-client not found in $ASSET" >&2
             exit 1
           fi
           install -m 0755 "$ENDPOINT_BIN" "$RUNNER_TEMP/endpoint/saturn-server"
+          install -m 0755 "$SATURN_CLIENT_BIN" "$RUNNER_TEMP/endpoint/saturn-client"
           sudo ip addr add 203.0.113.10/32 dev lo
 
       - name: Run emulator and verify real tunneled traffic
@@ -133,6 +135,7 @@ jobs:
         env:
           SATURN_E2E_APK: ${{ github.workspace }}/artifacts/e2e-apk/org.saturn.ui.android-Signed.apk
           SATURN_E2E_ENDPOINT: ${{ runner.temp }}/endpoint/saturn-server
+          SATURN_E2E_SATURN_CLIENT: ${{ runner.temp }}/endpoint/saturn-client
           SATURN_E2E_CLIENT: ${{ github.workspace }}/artifacts/e2e-http
           ADB_TIMEOUT: "20"
         with:
