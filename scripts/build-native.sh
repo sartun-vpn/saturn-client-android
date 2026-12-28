@@ -40,7 +40,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SATURN_SRC="${SATURN_SRC:-$ROOT/../saturn}"
 if [[ ! -d "$SATURN_SRC" ]]; then
   echo "error: SATURN_SRC does not exist: $SATURN_SRC" >&2
-  echo "       clone sartun-vpn/saturn next to this repo or set SATURN_SRC explicitly." >&2
+  echo "       clone saturn-vpn/saturn next to this repo or set SATURN_SRC explicitly." >&2
   exit 1
 fi
 SATURN_SRC="$(cd "$SATURN_SRC" && pwd)"

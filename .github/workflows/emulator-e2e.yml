@@ -41,7 +41,7 @@ jobs:
       - name: Checkout Saturn native FFI source
         uses: actions/checkout@v4
         with:
-          repository: sartun-vpn/saturn
+          repository: saturn-vpn/saturn
           ref: ${{ env.SATURN_REF }}
           path: .saturn-src
           token: ${{ secrets.SATURN_REPO_TOKEN || github.token }}
@@ -102,7 +102,7 @@ jobs:
           (cd scripts/e2e-client && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ../../artifacts/e2e-http .)
           mkdir -p "$RUNNER_TEMP/endpoint" "$RUNNER_TEMP/endpoint-dist"
           ASSET="saturn-linux-x86_64-v${SATURN_VERSION}.tar.gz"
-          RELEASE_URL="https://github.com/sartun-vpn/saturn/releases/download/v${SATURN_VERSION}"
+          RELEASE_URL="https://github.com/saturn-vpn/saturn/releases/download/v${SATURN_VERSION}"
           curl --fail --silent --show-error --location --retry 2 \
             "$RELEASE_URL/$ASSET" -o "$RUNNER_TEMP/$ASSET"
           curl --fail --silent --show-error --location --retry 2 \
