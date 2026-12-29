@@ -41,7 +41,7 @@ public sealed class AndroidEmbeddedEngineManager : IEngineManager
 {
     private readonly string _version;
 
-    public AndroidEmbeddedEngineManager(string version = "1.0.0") => _version = version;
+    public AndroidEmbeddedEngineManager(string version = "1.0.1") => _version = version;
 
     public string ExecutableFileName => "libsaturn_android.so";
     public string? BundledExecutablePath => "embedded://libsaturn_android.so";

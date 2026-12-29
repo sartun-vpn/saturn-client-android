@@ -230,7 +230,7 @@ public class AndroidPlatformTests
         var fallbackPaths = AndroidAppPaths.Create("");
         Assert.Contains("SaturnAndroid", fallbackPaths.Root);
 
-        var engine = new AndroidEmbeddedEngineManager("1.0.0").Find();
+        var engine = new AndroidEmbeddedEngineManager("1.0.1").Find();
         Assert.NotNull(engine);
         Assert.True(engine!.IsBundled);
         Assert.Equal("libsaturn_android.so", new AndroidEmbeddedEngineManager().ExecutableFileName);
@@ -268,7 +268,7 @@ public class AndroidPlatformTests
                 Clipboard = NullClipboardService.Instance,
                 Shell = NullShellLauncher.Instance,
                 Theme = NullThemeService.Instance,
-                Lifecycle = new TestAppLifecycle("2.0.0", "Android"),
+                Lifecycle = new TestAppLifecycle("2.0.1", "Android"),
             });
 
             main.Settings.ThemeIndex = (int)AppTheme.System;

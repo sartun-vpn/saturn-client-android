@@ -1562,9 +1562,9 @@ public sealed class MainActivity : Activity
                 try
                 {
                     var pkg = activity.PackageManager?.GetPackageInfo(activity.PackageName!, 0);
-                    return pkg?.VersionName ?? "2.0.0";
+                    return pkg?.VersionName ?? "2.0.1";
                 }
-                catch { return "2.0.0"; }
+                catch { return "2.0.1"; }
             }
         }
         public string PlatformName => "Android";

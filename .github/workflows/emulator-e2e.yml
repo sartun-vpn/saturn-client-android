@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 50
     env:
-      SATURN_VERSION: "1.0.0"
-      SATURN_REF: v1.0.0
+      SATURN_VERSION: "1.0.1"
+      SATURN_REF: v1.0.1
     steps:
       - name: Enable KVM acceleration
         run: |

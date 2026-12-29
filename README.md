@@ -23,7 +23,7 @@
 
 # Saturn for Android
 
-An open-source native Android VPN client, version **2.0.0**, built with **.NET 10 for Android**, `VpnService`, and the shared portable [saturn-client-shared](https://github.com/saturn-vpn/saturn-client-shared) core (`shared/` submodule). Powered by the native **SATURN v1.0.0** Rust core via JNI: `SaturnClient.java` loads `libsaturn_android.so`, built from the upstream `saturn/crates/saturn-ffi` (with its Android JNI module) on top of `saturn-core`/`saturn-node` (Apache-2.0). Native libraries are built at build time by `scripts/build-native.sh` into `src/Saturn.Android.App/libs/saturn/<abi>/` and are not committed to this repository (`libs/saturn/` is git-ignored).
+An open-source native Android VPN client, version **2.0.1**, built with **.NET 10 for Android**, `VpnService`, and the shared portable [saturn-client-shared](https://github.com/saturn-vpn/saturn-client-shared) core (`shared/` submodule). Powered by the native **SATURN v1.0.1** Rust core via JNI: `SaturnClient.java` loads `libsaturn_android.so`, built from the upstream `saturn/crates/saturn-ffi` (with its Android JNI module) on top of `saturn-core`/`saturn-node` (Apache-2.0). Native libraries are built at build time by `scripts/build-native.sh` into `src/Saturn.Android.App/libs/saturn/<abi>/` and are not committed to this repository (`libs/saturn/` is git-ignored).
 
 ## What's included
 
@@ -31,7 +31,7 @@ An open-source native Android VPN client, version **2.0.0**, built with **.NET 1
   - `AndroidAppPaths` — app container storage (`FilesDir`);
   - `AndroidSecretProtector` — AES-256-GCM envelope encryption backed by `IAndroidKeystoreBridge` (legacy `plain1:` read support);
   - `AndroidVpnBackend` (`SupportsProxyMode = false`) — `VpnService` session state machine, split-tunneling route compiler, and engine TOML payload;
-  - `AndroidEmbeddedEngineManager` — status-only manager reporting the embedded `libsaturn_android.so` as SATURN engine v1.0.0 (no runtime download).
+  - `AndroidEmbeddedEngineManager` — status-only manager reporting the embedded `libsaturn_android.so` as SATURN engine v1.0.1 (no runtime download).
 - **`src/Saturn.Android.App`** (`net10.0-android`) — native Android app head featuring:
   - `MainActivity` — 5-tab UI (`Home`, `Servers`, `Routing`, `Logs`, `Settings`), persistent floating dock, 60fps `KineticOrbView` with proper animator lifecycle cleanup, density-independent layout, TalkBack accessibility labels, fail-closed `AndroidKeystoreBridge` persistent master key, one-link invite import (`https://…/s/…` and `saturn://v1?sub=…` via the shared `InviteFlow`, no duplicate profiles), confirmation dialogs for server switching, deletion, and rule import, `POST_NOTIFICATIONS` runtime request (API 33+), `Dark`/`Light`/`System` (`UiMode`) theme support, `AutoReconnect`/`StealthMode`/`DefaultTransport`/`TunAllowIpv6`/`TunMtu` settings, and live stats via `SaturnClient.getStats()`;
   - `SaturnVpnService` — foreground `VpnService` (Android 12–14+ `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` compliant) with Always-On restart handling (Android Keystore-encrypted persisted config or explicit unconfigured stop), DNS `:port` normalization with neutral fallback DNS, IPv6 toggle, disallowed-bypass tunneling (with Android OS "Block connections without VPN" settings shortcut for system-wide kill switch), `ic_vpn_notification` icon, signature-protected state broadcasts, synchronized native handle lifecycle, and socket protection;
@@ -62,7 +62,7 @@ dotnet test Saturn.Android.slnx -c Release --no-build
 
 ### Build the native SATURN engine (required for APK/AAB)
 
-`Saturn.Android.App.csproj` packages `libsaturn_android.so` from `src/Saturn.Android.App/libs/saturn/<abi>/`. Build it from `saturn/crates/saturn-ffi` (SATURN v1.0.0) before building the app:
+`Saturn.Android.App.csproj` packages `libsaturn_android.so` from `src/Saturn.Android.App/libs/saturn/<abi>/`. Build it from `saturn/crates/saturn-ffi` (SATURN v1.0.1) before building the app:
 
 ```bash
 # sibling saturn checkout next to this repo, or set SATURN_SRC=/path/to/saturn
@@ -75,7 +75,7 @@ bash scripts/build-native.sh              # release: arm64-v8a + x86_64
 # bash scripts/build-native.sh --debug
 ```
 
-The script finds the Android NDK via `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT`, or the latest `$ANDROID_HOME/ndk/*` / `$ANDROID_SDK_ROOT/ndk/*`, exports `ANDROID_NDK_HOME`, runs `cargo ndk --platform 24 -t arm64-v8a -t x86_64 -o <tmp> build --locked [-p saturn-ffi --release]`, renames `libsaturn_ffi.so` to `libsaturn_android.so`, and verifies both outputs are non-empty. CI checks out `saturn-vpn/saturn` at `v1.0.0` into `.saturn-src`, runs this script, then checks that `libsaturn_android.so` is inside both APKs and the AAB.
+The script finds the Android NDK via `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT`, or the latest `$ANDROID_HOME/ndk/*` / `$ANDROID_SDK_ROOT/ndk/*`, exports `ANDROID_NDK_HOME`, runs `cargo ndk --platform 24 -t arm64-v8a -t x86_64 -o <tmp> build --locked [-p saturn-ffi --release]`, renames `libsaturn_ffi.so` to `libsaturn_android.so`, and verifies both outputs are non-empty. CI checks out `saturn-vpn/saturn` at `v1.0.1` into `.saturn-src`, runs this script, then checks that `libsaturn_android.so` is inside both APKs and the AAB.
 
 ### Build the native Android app (`net10.0-android`)
 

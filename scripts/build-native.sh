@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/build-native.sh [--debug|--release]
 
-Builds crates/saturn-ffi from the SATURN v1.0.0 Rust source and installs:
+Builds crates/saturn-ffi from the SATURN v1.0.1 Rust source and installs:
   src/Saturn.Android.App/libs/saturn/arm64-v8a/libsaturn_android.so
   src/Saturn.Android.App/libs/saturn/x86_64/libsaturn_android.so
 
