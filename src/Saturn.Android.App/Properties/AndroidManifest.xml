@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <permission
+        android:name="org.saturn.ui.android.permission.VPN_STATE"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="org.saturn.ui.android.permission.VPN_STATE" />
+
     <application
         android:label="Saturn"
         android:icon="@mipmap/ic_launcher"

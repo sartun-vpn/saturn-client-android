@@ -8,7 +8,7 @@
     <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RootNamespace>Saturn.Android.App</RootNamespace>
-    <AssemblyName>StAndroid</AssemblyName>
+    <AssemblyName>Saturn.Android.App</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

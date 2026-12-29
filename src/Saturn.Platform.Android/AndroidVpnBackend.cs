@@ -34,9 +34,13 @@ public sealed class AndroidTunnelConfig
     {
         var compiled = RoutingCompiler.Compile(request.Rules, request.Routing);
         var settings = request.Settings.Clone();
+        var allowIpv6 = settings.TunAllowIpv6 && request.Profile.Endpoint.HasIpv6;
         var rawIncluded = SplitRoutes(settings.TunIncludedRoutes);
-        var rawExcluded = SplitRoutes(settings.TunExcludedRoutes);
-        if (!settings.TunAllowIpv6)
+        var rawExcluded = SplitRoutes(settings.TunExcludedRoutes)
+            .Concat(compiled.Exclusions)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (!allowIpv6)
         {
             rawIncluded.RemoveAll(route => route.Contains(':'));
             rawExcluded.RemoveAll(route => route.Contains(':'));
@@ -56,8 +60,8 @@ public sealed class AndroidTunnelConfig
             Transport = request.Profile.Endpoint.Transport.ToConfigValue(),
             Stealth = request.Profile.Endpoint.Stealth && settings.StealthMode,
             Padding = request.Profile.Endpoint.Padding,
-            Mtu = settings.TunMtu,
-            AllowIpv6 = settings.TunAllowIpv6,
+            Mtu = Math.Clamp(settings.TunMtu, 576, 1500),
+            AllowIpv6 = allowIpv6,
             KillSwitch = settings.KillSwitch,
             DnsUpstreams = [.. request.Profile.Endpoint.DnsUpstreams],
             VpnMode = compiled.VpnMode,
@@ -146,7 +150,8 @@ public sealed class AndroidVpnSession : IVpnSession
         if (_state == VpnSessionState.Stopped) return;
         SetState(VpnSessionState.Stopping, null);
         await _bridge.StopTunnelAsync(timeout ?? TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-        SetState(VpnSessionState.Stopped, null);
+        if (_state != VpnSessionState.Stopped)
+            SetState(VpnSessionState.Stopped, null);
     }
 
     public async ValueTask DisposeAsync()

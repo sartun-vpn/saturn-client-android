@@ -7,7 +7,7 @@ public static class AndroidAppPaths
     public static AppPaths Create(string filesDir, string? nativeLibDir = null)
     {
         var root = string.IsNullOrWhiteSpace(filesDir)
-            ? Path.Combine(Path.GetTempPath(), "StAndroid")
+            ? Path.Combine(Path.GetTempPath(), "SaturnAndroid")
             : filesDir;
         return new AppPaths(root, nativeLibDir ?? Path.Combine(root, "native"));
     }

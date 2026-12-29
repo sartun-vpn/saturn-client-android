@@ -30,10 +30,13 @@ public sealed class AndroidSecretProtector : ISecretProtector
     public string Protect(string? value)
     {
         if (string.IsNullOrEmpty(value)) return "";
+        byte[]? plaintext = null;
         try
         {
             var key = _keystore.GetOrCreateMasterKey(DefaultKeyAlias);
-            var plaintext = Encoding.UTF8.GetBytes(value);
+            if (key.Length != 32)
+                throw new CryptographicException("Invalid Android Keystore master key length.");
+            plaintext = Encoding.UTF8.GetBytes(value);
             var nonce = RandomNumberGenerator.GetBytes(12);
             var tag = new byte[16];
             var ciphertext = new byte[plaintext.Length];
@@ -46,9 +49,17 @@ public sealed class AndroidSecretProtector : ISecretProtector
             ciphertext.CopyTo(payload, 28);
             return Prefix + Convert.ToBase64String(payload);
         }
-        catch
+        catch (CryptographicException)
         {
-            return _legacy.Protect(value);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new CryptographicException("Failed to protect secret using Android Keystore.", ex);
+        }
+        finally
+        {
+            if (plaintext != null) CryptographicOperations.ZeroMemory(plaintext);
         }
     }
 
@@ -57,24 +68,36 @@ public sealed class AndroidSecretProtector : ISecretProtector
         if (string.IsNullOrEmpty(value)) return "";
         if (value.StartsWith(Prefix, StringComparison.Ordinal))
         {
+            byte[]? plaintext = null;
             try
             {
                 var payload = Convert.FromBase64String(value[Prefix.Length..]);
-                if (payload.Length < 28) return "";
+                if (payload.Length < 28)
+                    throw new CryptographicException("Encrypted Android secret payload is truncated.");
                 var key = _keystore.GetOrCreateMasterKey(DefaultKeyAlias);
-                var plaintext = new byte[payload.Length - 28];
+                if (key.Length != 32)
+                    throw new CryptographicException("Invalid Android Keystore master key length.");
+                plaintext = new byte[payload.Length - 28];
                 using var aes = new AesGcm(key, 16);
                 aes.Decrypt(payload.AsSpan(0, 12), payload.AsSpan(28), payload.AsSpan(12, 16), plaintext);
                 return Encoding.UTF8.GetString(plaintext);
             }
-            catch
+            catch (CryptographicException)
             {
-                return "";
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new CryptographicException("Failed to decrypt Android Keystore secret.", ex);
+            }
+            finally
+            {
+                if (plaintext != null) CryptographicOperations.ZeroMemory(plaintext);
             }
         }
         if (value.StartsWith(Base64SecretProtector.Prefix, StringComparison.Ordinal))
             return _legacy.Unprotect(value);
-        return "";
+        throw new CryptographicException("Unsupported secret format.");
     }
 
     private sealed class InMemoryKeystoreBridge : IAndroidKeystoreBridge

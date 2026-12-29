@@ -39,6 +39,7 @@ public sealed class MainActivity : Activity
 
     private MainViewModel _main = null!;
     private AndroidServiceBridge _bridge = null!;
+    private AndroidSimpleDialogService _dialogs = null!;
     private TextView? _serverNameView;
     private TextView? _statusTitleView;
     private TextView? _statusHintView;
@@ -49,6 +50,7 @@ public sealed class MainActivity : Activity
     private readonly Dictionary<string, Button> _dockButtons = new();
     private string _activeTab = "home";
     private bool _dark = true;
+    private bool _syncAttachInProgress;
     private LinearLayout _dockBar = null!;
     private FrameLayout _root = null!;
 
@@ -62,6 +64,27 @@ public sealed class MainActivity : Activity
         RequestNotificationsIfNeeded();
         if (savedInstanceState == null) HandleDeepLink(Intent);
         RefreshHomeUi();
+    }
+
+    protected override void OnStart()
+    {
+        base.OnStart();
+        SyncVpnServiceState();
+    }
+
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if ((AppTheme)_main.Settings.ThemeIndex == AppTheme.System)
+        {
+            var nextDark = ResolveIsDarkTheme();
+            if (nextDark != _dark)
+            {
+                _dark = nextDark;
+                UpdateDockStyles();
+                SelectTab(_activeTab);
+            }
+        }
     }
 
     protected override void OnNewIntent(Intent? intent)
@@ -99,6 +122,7 @@ public sealed class MainActivity : Activity
         var dispatcher = new AndroidUiDispatcher(this);
         var connection = new ConnectionController(state, backend, paths,
             new UnsupportedSystemProxy(), new AndroidPrivilegeService(), new NetworkProbe(), dispatcher);
+        _dialogs = new AndroidSimpleDialogService(this);
 
         var services = new PresentationServices
         {
@@ -111,14 +135,14 @@ public sealed class MainActivity : Activity
             Startup = new AndroidStartupService(),
             ProtocolRegistration = new AndroidProtocolService(),
             Dispatcher = dispatcher,
-            Dialogs = new AndroidSimpleDialogService(this),
+            Dialogs = _dialogs,
             Clipboard = new AndroidClipboardService(this),
             Shell = new NullShellLauncher(),
             Theme = new NullThemeService(),
             Lifecycle = new AndroidLifecycle(this),
         };
         _main = new MainViewModel(services);
-        _dark = _main.Settings.ThemeIndex != (int)AppTheme.Light;
+        _dark = ResolveIsDarkTheme();
 
         _main.Dashboard.PropertyChanged += (_, _) => RunOnUiThread(() =>
         {
@@ -298,7 +322,7 @@ public sealed class MainActivity : Activity
         pasteBg.SetCornerRadius(Dp(22));
         _pasteButton.Background = pasteBg;
         _pasteButton.SetTextColor(Color.White);
-        _pasteButton.Click += (_, _) => _main.Servers.ImportClipboardCommand.Execute(null);
+        _pasteButton.Click += (_, _) => _ = ImportFromClipboardAsync();
         bottomStatus.AddView(_pasteButton, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, Dp(46)) { TopMargin = Dp(14) });
 
@@ -330,7 +354,7 @@ public sealed class MainActivity : Activity
         pbg.SetCornerRadius(Dp(24));
         pasteBtn.Background = pbg;
         pasteBtn.SetTextColor(Color.White);
-        pasteBtn.Click += (_, _) => _main.Servers.ImportClipboardCommand.Execute(null);
+        pasteBtn.Click += (_, _) => _ = ImportFromClipboardAsync();
         list.AddView(pasteBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, Dp(46))
         {
@@ -367,16 +391,11 @@ public sealed class MainActivity : Activity
             cbg.SetCornerRadius(Dp(16));
             card.Background = cbg;
             var captured = item;
-            card.Click += (_, _) => { _main.Servers.Select(captured); SelectTab("home"); };
+            card.Click += (_, _) => _ = SelectOrSwitchServerAsync(captured);
             card.LongClick += (_, args) =>
             {
                 args.Handled = true;
-                new AlertDialog.Builder(this)!
-                    .SetTitle("Delete server")!
-                    .SetMessage($"Remove \"{captured.Name}\"?")!
-                    .SetPositiveButton("Delete", (_, _) => _main.Servers.DeleteCommand.Execute(captured))!
-                    .SetNegativeButton("Cancel", (_, _) => { })!
-                    .Show();
+                _ = DeleteServerWithConfirmAsync(captured);
             };
             list.AddView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = Dp(10) });
@@ -416,14 +435,75 @@ public sealed class MainActivity : Activity
             return btn;
         }
 
-        var themeBtn = MakeSettingsButton(_dark ? "☀  Light theme" : "🌙  Dark theme", () =>
+        var themeLabel = (AppTheme)_main.Settings.ThemeIndex switch
         {
-            _dark = !_dark;
-            _main.Settings.ThemeIndex = _dark ? (int)AppTheme.Dark : (int)AppTheme.Light;
+            AppTheme.Light => "Theme: Light",
+            AppTheme.Dark => "Theme: Dark",
+            _ => "Theme: System",
+        };
+        var themeBtn = MakeSettingsButton(themeLabel, () =>
+        {
+            var next = ((AppTheme)_main.Settings.ThemeIndex) switch
+            {
+                AppTheme.Dark => AppTheme.Light,
+                AppTheme.Light => AppTheme.System,
+                _ => AppTheme.Dark,
+            };
+            _main.Settings.ThemeIndex = (int)next;
+            _dark = ResolveIsDarkTheme();
             UpdateDockStyles();
             RenderSettingsTab();
         });
         list.AddView(themeBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var autoReconnectBtn = MakeSettingsButton(
+            $"Auto-reconnect: {(_main.Settings.AutoReconnect ? "On" : "Off")}",
+            () =>
+            {
+                _main.Settings.AutoReconnect = !_main.Settings.AutoReconnect;
+                RenderSettingsTab();
+            });
+        list.AddView(autoReconnectBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var stealthBtn = MakeSettingsButton(
+            $"Stealth mode: {(_main.Settings.StealthMode ? "On" : "Off")}",
+            () =>
+            {
+                _main.Settings.StealthMode = !_main.Settings.StealthMode;
+                RenderSettingsTab();
+            });
+        list.AddView(stealthBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var transportOpts = _main.Settings.TransportOptions;
+        var currentTransportIdx = Math.Clamp(_main.Settings.DefaultTransportIndex, 0, Math.Max(0, transportOpts.Count - 1));
+        var transportBtn = MakeSettingsButton(
+            $"Default transport: {(transportOpts.Count > 0 ? transportOpts[currentTransportIdx] : "Auto")}",
+            () =>
+            {
+                if (transportOpts.Count > 0)
+                    _main.Settings.DefaultTransportIndex = (currentTransportIdx + 1) % transportOpts.Count;
+                RenderSettingsTab();
+            });
+        list.AddView(transportBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var ipv6Btn = MakeSettingsButton(
+            $"Allow IPv6: {(_main.Settings.TunAllowIpv6 ? "On" : "Off")}",
+            () =>
+            {
+                _main.Settings.TunAllowIpv6 = !_main.Settings.TunAllowIpv6;
+                RenderSettingsTab();
+            });
+        list.AddView(ipv6Btn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var mtuBtn = MakeSettingsButton(
+            $"TUN MTU: {_main.Settings.MtuText}",
+            ShowMtuDialog);
+        list.AddView(mtuBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
 
         var killSwitchBtn = MakeSettingsButton(
@@ -434,6 +514,22 @@ public sealed class MainActivity : Activity
                 RenderSettingsTab();
             });
         list.AddView(killSwitchBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(10) });
+
+        var sysVpnBtn = MakeSettingsButton(
+            "Android VPN settings (Always-On / Block without VPN)",
+            () =>
+            {
+                try
+                {
+                    StartActivity(new Intent(global::Android.Provider.Settings.ActionVpnSettings));
+                }
+                catch (Exception ex)
+                {
+                    Toast.MakeText(this, Humanize.FriendlyError(ex.Message), ToastLength.Short)?.Show();
+                }
+            });
+        list.AddView(sysVpnBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(14) });
 
         var engineText = new TextView(this)
@@ -570,6 +666,191 @@ public sealed class MainActivity : Activity
         _contentContainer.AddView(scroll);
     }
 
+    private bool ResolveIsDarkTheme() => (AppTheme)_main.Settings.ThemeIndex switch
+    {
+        AppTheme.Light => false,
+        AppTheme.Dark => true,
+        _ => ((Resources?.Configuration?.UiMode ?? global::Android.Content.Res.UiMode.NightUndefined) & global::Android.Content.Res.UiMode.NightMask) == global::Android.Content.Res.UiMode.NightYes,
+    };
+
+    private void ShowMtuDialog()
+    {
+        var input = new EditText(this)
+        {
+            Text = _main.Settings.MtuText,
+            InputType = global::Android.Text.InputTypes.ClassNumber,
+        };
+        input.SetSelection(input.Text?.Length ?? 0);
+        new AlertDialog.Builder(this)!
+            .SetTitle("TUN MTU")!
+            .SetMessage("Enter MTU between 576 and 1500")!
+            .SetView(input)!
+            .SetPositiveButton("Save", (_, _) =>
+            {
+                if (int.TryParse(input.Text?.Trim(), out var mtu) && mtu is >= 576 and <= 1500)
+                {
+                    _main.Settings.MtuText = mtu.ToString();
+                    RenderSettingsTab();
+                }
+                else
+                {
+                    Toast.MakeText(this, "Enter an integer between 576 and 1500.", ToastLength.Short)?.Show();
+                }
+            })!
+            .SetNegativeButton("Cancel", (_, _) => { })!
+            .Show();
+    }
+
+    private Task<bool> ConfirmAsync(string title, string message, string primary = "OK", string cancel = "Cancel")
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RunOnUiThread(() =>
+        {
+            var dialog = new AlertDialog.Builder(this)!
+                .SetTitle(title)!
+                .SetMessage(message)!
+                .SetPositiveButton(primary, (_, _) => tcs.TrySetResult(true))!
+                .SetNegativeButton(cancel, (_, _) => tcs.TrySetResult(false))!
+                .Create()!;
+            dialog.CancelEvent += (_, _) => tcs.TrySetResult(false);
+            dialog.Show();
+        });
+        return tcs.Task;
+    }
+
+    private async Task ImportFromClipboardAsync()
+    {
+        try
+        {
+            var clipboard = new AndroidClipboardService(this);
+            var text = await clipboard.GetTextAsync();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _dialogs.Info("Clipboard is empty", "Copy a saturn:// link or a TOML configuration.");
+                return;
+            }
+            var result = ProfileImporter.Import(text);
+            if (result.Rules.Count > 0 || result.FinalAction != null)
+            {
+                var applyRules = await ConfirmAsync(
+                    "Import rules?",
+                    $"Routing rules found in the configuration: {result.Rules.Count}. Add them to the current ones?",
+                    "Add",
+                    "Skip");
+                _dialogs.SetNextConfirmResult("Import rules?", applyRules);
+            }
+            try
+            {
+                await _main.Servers.ApplyImportAsync(result);
+            }
+            finally
+            {
+                _dialogs.ClearNextConfirmResult();
+            }
+            if (_activeTab == "home") RefreshHomeUi();
+            else if (_activeTab == "servers") RenderServersTab();
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Info("Import failed", ex.Message);
+        }
+    }
+
+    private async Task SelectOrSwitchServerAsync(ProfileItem item)
+    {
+        var active = _main.Connection.CurrentProfile;
+        var isLive = _main.Connection.State is ConnectionState.Connected or ConnectionState.Connecting or ConnectionState.Reconnecting;
+        if (isLive && active != null && active.Id != item.Id)
+        {
+            var ok = await ConfirmAsync(
+                "Switch server?",
+                "The current connection will be restarted with the selected server.",
+                "Switch",
+                "Cancel");
+            if (!ok) return;
+            _main.State.SelectProfile(item.Profile);
+            _main.Servers.UpdateActiveFlags();
+            _main.Dashboard.NotifyProfileChanged();
+            SelectTab("home");
+            await _main.Dashboard.ConnectProfileAsync(item.Profile);
+            return;
+        }
+        _main.Servers.Select(item);
+        SelectTab("home");
+    }
+
+    private async Task DeleteServerWithConfirmAsync(ProfileItem item)
+    {
+        var ok = await ConfirmAsync(
+            "Delete server?",
+            $"\"{item.Name}\" will be deleted together with the saved connection parameters.",
+            "Delete",
+            "Cancel");
+        if (!ok) return;
+        if (item.Id == _main.Connection.CurrentProfile?.Id &&
+            _main.Connection.State is ConnectionState.Connected or ConnectionState.Connecting or ConnectionState.Reconnecting)
+        {
+            await _main.Connection.DisconnectAsync();
+        }
+        _main.State.RemoveProfile(item.Profile);
+        if (_main.State.Profiles.Count == 0)
+            _bridge.ClearPersistedAlwaysOnConfig();
+        _main.Servers.Reload();
+        _main.Dashboard.NotifyProfileChanged();
+        if (_activeTab == "servers") RenderServersTab();
+    }
+
+    private void SyncVpnServiceState()
+    {
+        try
+        {
+            var (nativeState, profileId, error) = _bridge.QueryServiceState();
+            if (nativeState is 1 or 2 or 3)
+            {
+                if (_main.Connection.State == ConnectionState.Disconnected && !_syncAttachInProgress)
+                {
+                    var profile = Guid.TryParse(profileId, out var pid)
+                        ? _main.State.FindProfile(pid) ?? _main.State.SelectedProfile
+                        : _main.State.SelectedProfile;
+                    if (profile != null && VpnService.Prepare(this) == null)
+                    {
+                        _ = AttachActiveSessionAsync(profile);
+                    }
+                }
+            }
+            else if (nativeState is 0 or 4)
+            {
+                if (_main.Connection.State is ConnectionState.Connected or ConnectionState.Connecting or ConnectionState.Reconnecting)
+                {
+                    _bridge.SyncExternalTerminalState(nativeState, error);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("ui", "VPN state sync skipped: " + ex.Message);
+        }
+    }
+
+    private async Task AttachActiveSessionAsync(Profile profile)
+    {
+        _syncAttachInProgress = true;
+        try
+        {
+            _bridge.PrepareAttachForProfile(profile.Id.ToString());
+            await _main.Dashboard.ConnectProfileAsync(profile);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("ui", "Attach active VPN session failed: " + ex.Message);
+        }
+        finally
+        {
+            _bridge.ClearAttachProfile();
+            _syncAttachInProgress = false;
+        }
+    }
+
     private void OnToggleClicked()
     {
         if (!_main.Dashboard.HasProfile)
@@ -688,29 +969,28 @@ public sealed class MainActivity : Activity
                     keyGen.GenerateKey();
                 }
 
-                var kek = ks.GetKey(alias, null)!;
                 var wrappedB64 = prefs.GetString(PrefWrappedKey, null);
                 var ivB64 = prefs.GetString(PrefIv, null);
+                var hasWrapped = !string.IsNullOrEmpty(wrappedB64);
+                var hasIv = !string.IsNullOrEmpty(ivB64);
 
-                if (!string.IsNullOrEmpty(wrappedB64) && !string.IsNullOrEmpty(ivB64))
+                if (hasWrapped || hasIv)
                 {
-                    try
-                    {
-                        var cipher = Cipher.GetInstance("AES/GCM/NoPadding")!;
-                        cipher.Init(CipherMode.DecryptMode, kek, new GCMParameterSpec(128, Convert.FromBase64String(ivB64)));
-                        var unwrapped = cipher.DoFinal(Convert.FromBase64String(wrappedB64));
-                        if (unwrapped is { Length: 32 })
-                        {
-                            _cached = unwrapped;
-                            return _cached;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLog.Warn("secrets", "Failed to unwrap master key; regenerating: " + ex.Message);
-                    }
+                    if (!hasWrapped || !hasIv || !ks.ContainsAlias(alias))
+                        throw new InvalidOperationException("Android Keystore master key metadata is incomplete or missing.");
+                    var existingKek = ks.GetKey(alias, null)
+                        ?? throw new InvalidOperationException("Android Keystore master key is unavailable.");
+                    var cipher = Cipher.GetInstance("AES/GCM/NoPadding")!;
+                    cipher.Init(CipherMode.DecryptMode, existingKek, new GCMParameterSpec(128, Convert.FromBase64String(ivB64!)));
+                    var unwrapped = cipher.DoFinal(Convert.FromBase64String(wrappedB64!));
+                    if (unwrapped is not { Length: 32 })
+                        throw new InvalidOperationException("Unwrapped Android Keystore master key has invalid length.");
+                    _cached = unwrapped;
+                    return _cached;
                 }
 
+                var kek = ks.GetKey(alias, null)
+                    ?? throw new InvalidOperationException("Android Keystore master key could not be created.");
                 var created = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
                 var encCipher = Cipher.GetInstance("AES/GCM/NoPadding")!;
                 encCipher.Init(CipherMode.EncryptMode, kek);
@@ -936,6 +1216,7 @@ public sealed class MainActivity : Activity
         private const string ActionStart = "org.saturn.ui.android.START";
         private const string ActionStop = "org.saturn.ui.android.STOP";
         private const string StateAction = "org.saturn.ui.android.VPN_STATE";
+        private const string StatePermission = "org.saturn.ui.android.permission.VPN_STATE";
         private const string ExtraConfigJson = "config_json";
         private const string ExtraState = "state";
         private const string ExtraError = "error";
@@ -943,51 +1224,125 @@ public sealed class MainActivity : Activity
         private readonly Context _context;
         private readonly BroadcastReceiver _receiver;
         private readonly object _sync = new();
+        private readonly Java.Lang.Reflect.Method? _statsCsvMethod;
+        private readonly Java.Lang.Reflect.Method? _stateSummaryMethod;
+        private readonly Java.Lang.Reflect.Method? _clearPersistedMethod;
         private TaskCompletionSource<bool>? _startTcs;
         private TaskCompletionSource<bool>? _stopTcs;
+        private string? _attachProfileId;
         private bool _stopping;
         private bool _connected;
         private bool _disposed;
-        private long _rxBase;
-        private long _txBase;
 
         public event Action<VpnSessionState, string?>? TunnelStateChanged;
 
         public AndroidServiceBridge(Context context)
         {
             _context = context;
+            try
+            {
+                var serviceCls = Java.Lang.Class.ForName(ServiceClass);
+                _statsCsvMethod = serviceCls?.GetMethod("getCurrentStatsCsv");
+                _stateSummaryMethod = serviceCls?.GetMethod("getCurrentStateSummary");
+                _clearPersistedMethod = serviceCls?.GetMethod("clearPersistedConfig", Java.Lang.Class.FromType(typeof(Context)));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("vpn", "Failed to reflect SaturnVpnService helpers: " + ex.Message);
+            }
+
             _receiver = new StateReceiver(this);
             var filter = new IntentFilter(StateAction);
             if (OperatingSystem.IsAndroidVersionAtLeast(33))
-                _context.RegisterReceiver(_receiver, filter, ReceiverFlags.NotExported);
+                _context.RegisterReceiver(_receiver, filter, StatePermission, null, ReceiverFlags.NotExported);
             else
-                _context.RegisterReceiver(_receiver, filter);
+                _context.RegisterReceiver(_receiver, filter, StatePermission, null);
+        }
+
+        public void PrepareAttachForProfile(string profileId)
+        {
+            lock (_sync) _attachProfileId = profileId;
+        }
+
+        public void ClearAttachProfile()
+        {
+            lock (_sync) _attachProfileId = null;
+        }
+
+        public void ClearPersistedAlwaysOnConfig()
+        {
+            try { _clearPersistedMethod?.Invoke(null, _context); } catch { /* ignore */ }
+        }
+
+        public (int State, string ProfileId, string? Error) QueryServiceState()
+        {
+            try
+            {
+                var raw = _stateSummaryMethod?.Invoke(null)?.ToString();
+                if (string.IsNullOrEmpty(raw)) return (0, "", null);
+                var parts = raw.Split('|', 3);
+                var state = parts.Length > 0 && int.TryParse(parts[0], out var s) ? s : 0;
+                var pid = parts.Length > 1 ? parts[1] : "";
+                var err = parts.Length > 2 && !string.IsNullOrEmpty(parts[2]) ? parts[2] : null;
+                return (state, pid, err);
+            }
+            catch
+            {
+                return (0, "", null);
+            }
+        }
+
+        public void SyncExternalTerminalState(int nativeState, string? error)
+        {
+            bool stopping;
+            lock (_sync) { stopping = _stopping; }
+            if (!stopping) OnStateBroadcast(nativeState, error);
         }
 
         public async Task StartTunnelAsync(AndroidTunnelConfig config, CancellationToken cancellationToken)
         {
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool alreadyRunningSameProfile = false;
+            int currentServiceState = 0;
             lock (_sync)
             {
                 _startTcs = tcs;
                 _stopping = false;
                 _connected = false;
-                try
+                if (!string.IsNullOrEmpty(_attachProfileId) &&
+                    string.Equals(_attachProfileId, config.ProfileId, StringComparison.OrdinalIgnoreCase))
                 {
-                    _rxBase = ReadTotalRx();
-                    _txBase = ReadTotalTx();
+                    var svc = QueryServiceState();
+                    if (svc.State is 1 or 2 or 3 &&
+                        (string.IsNullOrEmpty(svc.ProfileId) ||
+                         string.Equals(svc.ProfileId, config.ProfileId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        alreadyRunningSameProfile = true;
+                        currentServiceState = svc.State;
+                    }
                 }
-                catch { _rxBase = 0; _txBase = 0; }
+                _attachProfileId = null;
             }
 
-            var intent = new Intent()
-                .SetClassName(_context.PackageName!, ServiceClass)
-                .SetAction(ActionStart)
-                .PutExtra(ExtraConfigJson, config.ToJson());
-            if (OperatingSystem.IsAndroidVersionAtLeast(26))
-                _context.StartForegroundService(intent);
+            if (alreadyRunningSameProfile)
+            {
+                if (currentServiceState == 2)
+                {
+                    lock (_sync) { _connected = true; }
+                    tcs.TrySetResult(true);
+                }
+            }
             else
-                _context.StartService(intent);
+            {
+                var intent = new Intent()
+                    .SetClassName(_context.PackageName!, ServiceClass)
+                    .SetAction(ActionStart)
+                    .PutExtra(ExtraConfigJson, config.ToJson());
+                if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                    _context.StartForegroundService(intent);
+                else
+                    _context.StartService(intent);
+            }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -1034,8 +1389,8 @@ public sealed class MainActivity : Activity
                 {
                     1 => VpnSessionState.Connecting,
                     2 => VpnSessionState.Connected,
-                    3 or 4 => VpnSessionState.Recovering,
-                    5 => VpnSessionState.WaitingForNetwork,
+                    3 => VpnSessionState.Recovering,
+                    4 => VpnSessionState.Failed,
                     0 when _stopping => VpnSessionState.Stopped,
                     0 when !string.IsNullOrWhiteSpace(error) => VpnSessionState.Failed,
                     0 when _connected => VpnSessionState.Stopped,
@@ -1043,6 +1398,7 @@ public sealed class MainActivity : Activity
                     _ => VpnSessionState.Connecting,
                 };
                 if (state == VpnSessionState.Connected) _connected = true;
+                else if (state is VpnSessionState.Stopped or VpnSessionState.Failed) _connected = false;
                 startTcs = _startTcs;
                 stopTcs = _stopTcs;
             }
@@ -1059,34 +1415,35 @@ public sealed class MainActivity : Activity
             TunnelStateChanged?.Invoke(state, error);
         }
 
-        private static long ReadTotalRx()
-        {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(31)) return 0;
-            try { return Math.Max(0, TrafficStats.GetRxBytes("tun0")); } catch { return 0; }
-        }
-
-        private static long ReadTotalTx()
-        {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(31)) return 0;
-            try { return Math.Max(0, TrafficStats.GetTxBytes("tun0")); } catch { return 0; }
-        }
-
         public VpnTrafficCounters ReadCounters()
         {
             bool connected;
-            long rxBase, txBase;
-            lock (_sync)
-            {
-                connected = _connected;
-                rxBase = _rxBase;
-                txBase = _txBase;
-            }
+            lock (_sync) { connected = _connected; }
             if (!connected) return new VpnTrafficCounters();
-            return new VpnTrafficCounters
+            try
             {
-                BytesDown = Math.Max(0, ReadTotalRx() - rxBase),
-                BytesUp = Math.Max(0, ReadTotalTx() - txBase),
-            };
+                var csv = _statsCsvMethod?.Invoke(null)?.ToString();
+                if (string.IsNullOrWhiteSpace(csv)) return new VpnTrafficCounters();
+                var parts = csv.Split(',');
+                if (parts.Length < 6) return new VpnTrafficCounters();
+                long.TryParse(parts[0], out var bytesUp);
+                long.TryParse(parts[1], out var bytesDown);
+                int.TryParse(parts[2], out var activeStreams);
+                int.TryParse(parts[3], out var rttMs);
+                int.TryParse(parts[5], out var transportCode);
+                return new VpnTrafficCounters
+                {
+                    BytesUp = Math.Max(0, bytesUp),
+                    BytesDown = Math.Max(0, bytesDown),
+                    ActiveConnections = Math.Max(0, activeStreams),
+                    RttMs = Math.Max(0, rttMs),
+                    ActiveTransport = transportCode switch { 1 => "quic", 2 => "tcp", _ => "" },
+                };
+            }
+            catch
+            {
+                return new VpnTrafficCounters();
+            }
         }
 
         public void Dispose()
@@ -1140,9 +1497,50 @@ public sealed class MainActivity : Activity
 
     private sealed class AndroidSimpleDialogService(Activity activity) : IDialogService
     {
+        private readonly object _confirmLock = new();
+        private (string Title, bool Result)? _nextConfirm;
+
+        public void SetNextConfirmResult(string title, bool result)
+        {
+            lock (_confirmLock) _nextConfirm = (title, result);
+        }
+
+        public void ClearNextConfirmResult()
+        {
+            lock (_confirmLock) _nextConfirm = null;
+        }
+
         public bool Confirm(string title, string message, string primary = "OK", bool danger = false)
         {
-            AppLog.Warn("ui", $"Synchronous confirm dialog skipped on Android: {title} — {message}");
+            lock (_confirmLock)
+            {
+                if (_nextConfirm is { } queued && string.Equals(queued.Title, title, StringComparison.Ordinal))
+                {
+                    _nextConfirm = null;
+                    return queued.Result;
+                }
+            }
+
+            if (Looper.MainLooper != Looper.MyLooper())
+            {
+                using var done = new ManualResetEventSlim(false);
+                var result = false;
+                activity.RunOnUiThread(() =>
+                {
+                    var dialog = new AlertDialog.Builder(activity)!
+                        .SetTitle(title)!
+                        .SetMessage(message)!
+                        .SetPositiveButton(primary, (_, _) => { result = true; done.Set(); })!
+                        .SetNegativeButton("Cancel", (_, _) => { result = false; done.Set(); })!
+                        .Create()!;
+                    dialog.CancelEvent += (_, _) => { result = false; done.Set(); };
+                    dialog.Show();
+                });
+                done.Wait(TimeSpan.FromMinutes(2));
+                return result;
+            }
+
+            AppLog.Warn("ui", $"Synchronous confirm dialog skipped on Android UI thread: {title} — {message}");
             return false;
         }
 

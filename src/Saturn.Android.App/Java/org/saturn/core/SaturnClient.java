@@ -19,6 +19,7 @@ public final class SaturnClient implements AutoCloseable {
         void onStateChanged(int state, String detail);
     }
 
+    private final Object lock = new Object();
     private long nativeHandle;
 
     public SaturnClient(String configJson, Listener listener) {
@@ -29,32 +30,42 @@ public final class SaturnClient implements AutoCloseable {
     }
 
     public boolean start(int tunFd) {
-        return nativeHandle != 0 && startNative(nativeHandle, tunFd);
+        synchronized (lock) {
+            return nativeHandle != 0 && startNative(nativeHandle, tunFd);
+        }
     }
 
     public void stop() {
-        if (nativeHandle != 0) stopNative(nativeHandle);
+        synchronized (lock) {
+            if (nativeHandle != 0) stopNative(nativeHandle);
+        }
     }
 
     public void notifyNetworkChange(boolean available) {
-        if (nativeHandle != 0) notifyNetworkChangeNative(nativeHandle, available);
+        synchronized (lock) {
+            if (nativeHandle != 0) notifyNetworkChangeNative(nativeHandle, available);
+        }
     }
 
     /** Returns [bytesUp, bytesDown, activeStreams, rttMs, state, transport]. */
     public long[] getStats() {
-        if (nativeHandle == 0) return new long[6];
-        long[] stats = getStatsNative(nativeHandle);
-        return stats != null && stats.length >= 6 ? stats : new long[6];
+        synchronized (lock) {
+            if (nativeHandle == 0) return new long[6];
+            long[] stats = getStatsNative(nativeHandle);
+            return stats != null && stats.length >= 6 ? stats : new long[6];
+        }
     }
 
     public static native String excludeCidrJson(String includedJson, String excludedJson);
 
     @Override
     public void close() {
-        if (nativeHandle != 0) {
-            long h = nativeHandle;
-            nativeHandle = 0;
-            destroyNative(h);
+        synchronized (lock) {
+            if (nativeHandle != 0) {
+                long h = nativeHandle;
+                nativeHandle = 0;
+                destroyNative(h);
+            }
         }
     }
 
