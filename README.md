@@ -6,7 +6,9 @@
   <a href="https://github.com/saturn-vpn/saturn-client-android/actions/workflows/ci.yml"><img src="https://github.com/saturn-vpn/saturn-client-android/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/saturn-vpn/saturn-client-android/actions/workflows/emulator-e2e.yml"><img src="https://github.com/saturn-vpn/saturn-client-android/actions/workflows/emulator-e2e.yml/badge.svg" alt="Emulator E2E" /></a>
   <a href="https://github.com/saturn-vpn/saturn-client-android/releases/latest"><img src="https://img.shields.io/github/v/release/saturn-vpn/saturn-client-android?color=5B8DEF&label=release" alt="Latest Release" /></a>
-  <a href="https://saturn-vpn.github.io/clients/android"><img src="https://img.shields.io/badge/docs-saturn-vpn.github.io-8B5CF6" alt="Docs" /></a>
+  <a href="https://saturn-vpn.github.io/clients/android"><img src="https://img.shields.io/badge/docs-saturn--vpn.github.io-8B5CF6" alt="Docs" /></a>
+  <img src="https://img.shields.io/badge/.NET-10.0-512BD4" alt=".NET 10" />
+  <img src="https://img.shields.io/badge/Android-API%2024%2B-3DDC84" alt="Android API 24+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10D99B" alt="MIT License" /></a>
 </p>
 
