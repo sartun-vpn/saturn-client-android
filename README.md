@@ -23,7 +23,7 @@
 
 # Saturn for Android
 
-An open-source native Android VPN client, version **2.0.1**, built with **.NET 10 for Android**, `VpnService`, and the shared portable [saturn-client-shared](https://github.com/saturn-vpn/saturn-client-shared) core (`shared/` submodule). Powered by the native **SATURN v1.0.1** Rust core via JNI: `SaturnClient.java` loads `libsaturn_android.so`, built from the upstream `saturn/crates/saturn-ffi` (with its Android JNI module) on top of `saturn-core`/`saturn-node` (Apache-2.0). Native libraries are built at build time by `scripts/build-native.sh` into `src/Saturn.Android.App/libs/saturn/<abi>/` and are not committed to this repository (`libs/saturn/` is git-ignored).
+An open-source native Android VPN client, version **2.0.1**, built with **.NET 10 for Android**, `VpnService`, and the shared portable [saturn-client-shared](https://github.com/saturn-vpn/saturn-client-shared) core (`shared/` submodule). Powered by the native **SATURN v1.0.1** Rust core via JNI: `SaturnClient.java` loads `libsaturn_android.so`, built from the upstream `saturn/crates/saturn-ffi` (with its Android JNI module) on top of `saturn-core`/`saturn-node` (MIT). Native libraries are built at build time by `scripts/build-native.sh` into `src/Saturn.Android.App/libs/saturn/<abi>/` and are not committed to this repository (`libs/saturn/` is git-ignored).
 
 ## What's included
 
@@ -94,4 +94,4 @@ Full documentation is available at [https://saturn-vpn.github.io/clients/android
 
 ## Attribution & License
 
-Application code is licensed under the **MIT License** ([LICENSE](LICENSE)). The upstream Saturn engine sources (`saturn/crates`, Saturn VPN Contributors / Saturn) and the native `libsaturn_android.so` built from them are licensed under **Apache-2.0**; see `third_party/saturn/LICENSE`.
+Application code is licensed under the **MIT License** ([LICENSE](LICENSE)). The upstream Saturn engine sources (`saturn/crates`, Saturn Contributors) and the native `libsaturn_android.so` built from them are licensed under **MIT**; see [third_party/saturn/LICENSE](third_party/saturn/LICENSE).
